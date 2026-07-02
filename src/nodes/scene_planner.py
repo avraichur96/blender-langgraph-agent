@@ -30,7 +30,7 @@ def scene_planner_node(state: AgentState) -> AgentState:
     logger.info("Generating scene planner prompt...")
     prompt = get_scene_planner_prompt(parsed_intent)
     logger.info("Invoking LLM for scene planning...")
-    response = invoke_llm(prompt, "")
+    response = invoke_llm(prompt, f"Parsed intent: {parsed_intent}")
     logger.info(f"LLM response received. Length: {len(response)} characters")
     logger.info(f"LLM raw response: {response[:500]}...")
     

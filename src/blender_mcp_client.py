@@ -58,6 +58,153 @@ class BlenderMCPClient:
         logger.debug(f"Blender response: {str(response)[:200]}")
         return response
 
+    def _generate_python_for_tool(self, tool_name: str, arguments: Dict[str, Any]) -> str:
+        """Generate Blender Python code for a high-level tool action.
+
+        Args:
+            tool_name: The tool name, e.g., create_cylinder, set_material
+            arguments: Arguments provided for the tool
+
+        Returns:
+            Python code string that can be executed with execute_code
+        """
+        args = arguments or {}
+
+        def val(value: Any) -> str:
+            return json.dumps(value)
+
+        if tool_name == "create_cube":
+            name = args.get("name", "Cube")
+            location = args.get("location", [0, 0, 0])
+            size = args.get("size", 1.0)
+            return f'''import bpy
+bpy.ops.mesh.primitive_cube_add(size={val(size)}, location={val(location)})
+bpy.context.active_object.name = {val(name)}
+'''
+
+        if tool_name == "create_sphere":
+            name = args.get("name", "Sphere")
+            location = args.get("location", [0, 0, 0])
+            radius = args.get("radius", 1.0)
+            segments = args.get("segments", 32)
+            rings = args.get("rings", 16)
+            return f'''import bpy
+bpy.ops.mesh.primitive_uv_sphere_add(radius={val(radius)}, segments={val(segments)}, ring_count={val(rings)}, location={val(location)})
+bpy.context.active_object.name = {val(name)}
+'''
+
+        if tool_name == "create_cylinder":
+            name = args.get("name", "Cylinder")
+            location = args.get("location", [0, 0, 0])
+            radius = args.get("radius", 0.5)
+            depth = args.get("depth", 2.0)
+            vertices = args.get("vertices", 32)
+            return f'''import bpy
+bpy.ops.mesh.primitive_cylinder_add(radius={val(radius)}, depth={val(depth)}, vertices={val(vertices)}, location={val(location)})
+bpy.context.active_object.name = {val(name)}
+'''
+
+        if tool_name == "create_cone":
+            name = args.get("name", "Cone")
+            location = args.get("location", [0, 0, 0])
+            radius1 = args.get("radius1", 1.0)
+            radius2 = args.get("radius2", 0.0)
+            depth = args.get("depth", 2.0)
+            vertices = args.get("vertices", 32)
+            return f'''import bpy
+bpy.ops.mesh.primitive_cone_add(radius1={val(radius1)}, radius2={val(radius2)}, depth={val(depth)}, vertices={val(vertices)}, location={val(location)})
+bpy.context.active_object.name = {val(name)}
+'''
+
+        if tool_name == "create_plane":
+            name = args.get("name", "Plane")
+            location = args.get("location", [0, 0, 0])
+            size = args.get("size", 2.0)
+            return f'''import bpy
+bpy.ops.mesh.primitive_plane_add(size={val(size)}, location={val(location)})
+bpy.context.active_object.name = {val(name)}
+'''
+
+        if tool_name == "set_location":
+            name = args.get("name", "")
+            location = args.get("location", [0, 0, 0])
+            return f'''import bpy
+obj = bpy.data.objects.get({val(name)})
+if obj:
+    obj.location = {val(location)}
+'''
+
+        if tool_name == "set_rotation":
+            name = args.get("name", "")
+            rotation = args.get("rotation", [0, 0, 0])
+            return f'''import bpy
+obj = bpy.data.objects.get({val(name)})
+if obj:
+    obj.rotation_euler = {val(rotation)}
+'''
+
+        if tool_name == "set_scale":
+            name = args.get("name", "")
+            scale = args.get("scale", [1, 1, 1])
+            return f'''import bpy
+obj = bpy.data.objects.get({val(name)})
+if obj:
+    obj.scale = {val(scale)}
+'''
+
+        if tool_name == "set_material":
+            object_name = args.get("object_name", "")
+            material_name = args.get("material_name", "Material")
+            color = args.get("color", [0.8, 0.8, 0.8, 1.0])
+            roughness = args.get("roughness", 0.5)
+            metallic = args.get("metallic", 0.0)
+            return f'''import bpy
+mat = bpy.data.materials.new(name={val(material_name)})
+mat.use_nodes = True
+bsdf = mat.node_tree.nodes.get("Principled BSDF")
+if bsdf:
+    bsdf.inputs["Base Color"].default_value = {val(color)}
+    bsdf.inputs["Roughness"].default_value = {val(roughness)}
+    if "Metallic" in bsdf.inputs:
+        bsdf.inputs["Metallic"].default_value = {val(metallic)}
+obj = bpy.data.objects.get({val(object_name)})
+if obj and obj.data:
+    if obj.data.materials:
+        obj.data.materials[0] = mat
+    else:
+        obj.data.materials.append(mat)
+'''
+
+        if tool_name == "create_camera":
+            name = args.get("name", "Camera")
+            location = args.get("location", [4, -6, 3])
+            look_at = args.get("look_at", [0, 0, 0])
+            focal_length = args.get("focal_length", 50)
+            return f'''import bpy
+import mathutils
+bpy.ops.object.camera_add(location={val(location)})
+cam = bpy.context.active_object
+cam.name = {val(name)}
+cam.data.lens = {val(focal_length)}
+bpy.context.scene.camera = cam
+direction = mathutils.Vector({val(look_at)}) - cam.location
+cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+'''
+
+        if tool_name == "create_light":
+            name = args.get("name", "Light")
+            light_type = args.get("type", "POINT")
+            location = args.get("location", [3, -4, 5])
+            power = args.get("power", 100)
+            return f'''import bpy
+bpy.ops.object.light_add(type={val(light_type.upper())}, location={val(location)})
+light = bpy.context.active_object
+light.name = {val(name)}
+light.data.energy = {val(power)}
+'''
+
+        raise ValueError(f"Unknown tool_name: {tool_name}")
+
     def connect(self) -> Dict[str, Any]:
         """
         Connect to Blender MCP server.
@@ -111,7 +258,14 @@ class BlenderMCPClient:
         try:
             tool_name = action.get("tool_name", "")
             arguments = action.get("arguments", {})
-            response = self._send_command(tool_name, arguments)
+
+            if tool_name == "run_blender_python":
+                code = arguments.get("code", "")
+                response = self._send_command("execute_code", {"code": code})
+            else:
+                code = self._generate_python_for_tool(tool_name, arguments)
+                response = self._send_command("execute_code", {"code": code})
+
             return {
                 "success": response.get("status") == "success",
                 "action_id": action.get("action_id"),
@@ -243,6 +397,7 @@ class BlenderMCPClient:
             }
         
         try:
+            output_dir = output_dir.replace("\\", "/")
             export_code = self.get_export_python_code(output_dir, run_id)
             response = self._send_command("execute_code", {"code": export_code})
             return {
@@ -280,6 +435,7 @@ class BlenderMCPClient:
             }
         
         try:
+            output_dir = output_dir.replace("\\", "/")
             render_code = f'''import bpy
 from pathlib import Path
 Path("{output_dir}").mkdir(parents=True, exist_ok=True)
@@ -325,6 +481,7 @@ bpy.ops.render.render(write_still=True)
             }
         
         try:
+            output_dir = output_dir.replace("\\", "/")
             save_code = f'''import bpy
 from pathlib import Path
 Path("{output_dir}").mkdir(parents=True, exist_ok=True)

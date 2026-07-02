@@ -5,27 +5,27 @@ Optimized for smaller local models like qwen2.5-coder:3b.
 
 def get_intent_parser_prompt(user_prompt: str) -> str:
     """Generate the intent parser prompt with the user's input."""
-    return f"{INTENT_PARSER_SYSTEM}\n\nUser request: {user_prompt}"
+    return INTENT_PARSER_SYSTEM
 
 
 def get_scene_planner_prompt(parsed_intent: dict) -> str:
     """Generate the scene planner prompt with parsed intent."""
-    return f"{SCENE_PLANNER_SYSTEM}\n\nParsed intent: {parsed_intent}"
+    return SCENE_PLANNER_SYSTEM
 
 
 def get_tool_action_planner_prompt(scene_plan: dict) -> str:
     """Generate the tool action planner prompt with scene plan."""
-    return f"{TOOL_ACTION_PLANNER_SYSTEM}\n\nScene plan: {scene_plan}"
+    return TOOL_ACTION_PLANNER_SYSTEM
 
 
 def get_scene_validator_prompt(parsed_intent: dict, executed_actions: list) -> str:
     """Generate the scene validator prompt with parsed intent and executed actions."""
-    return f"{SCENE_VALIDATOR_SYSTEM}\n\nParsed intent: {parsed_intent}\n\nExecuted actions: {executed_actions}"
+    return SCENE_VALIDATOR_SYSTEM
 
 
 def get_final_response_prompt(user_prompt: str, executed_actions: list, validation_report: dict, mock_mode: bool, export_info: dict) -> str:
     """Generate the final response prompt with execution results."""
-    return f"{FINAL_RESPONSE_SYSTEM}\n\nUser prompt: {user_prompt}\n\nExecuted actions: {executed_actions}\n\nValidation report: {validation_report}\n\nMock mode: {mock_mode}\n\nExport info: {export_info}"
+    return FINAL_RESPONSE_SYSTEM
 
 
 INTENT_PARSER_SYSTEM = """You extract simple JSON from a 3D modelling request.
@@ -50,7 +50,7 @@ Rules:
 - If the user asks for one object, use "object_creation".
 - If no style is given, use "simple".
 - Always include the main visible object in objects.
-- For colors, include them in constraints, e.g. "red material".
+- If the user specifies a color, include it in constraints exactly as stated, e.g. "blue color". Do not add colors that were not mentioned.
 - needs_camera is always true.
 - needs_light is always true unless debugging asks otherwise.
 - Do not use null except animation_expectation.
@@ -76,7 +76,7 @@ Return this exact schema:
   "objects": [
     {
       "name": "string",
-      "type": "sphere|cube|cylinder|cone|plane",
+      "type": "sphere|cube|cylinder|cone|plane|torus",
       "location": [0, 0, 0],
       "scale": [1, 1, 1],
       "rotation": [0, 0, 0],
@@ -105,10 +105,13 @@ Return this exact schema:
 }
 
 Planning rules:
-- For "simple red perfect sphere", create one sphere named "Red_Perfect_Sphere".
-- Red material color is [1, 0, 0, 1].
-- Use sphere location [0, 0, 1] and scale [1, 1, 1].
-- If the user asks for a sphere, use type "sphere"; do not create only a camera.
+- Use the main_subject and objects from the parsed intent to determine what to create.
+- Match the object type to the requested shape: vase → cylinder or torus stacked, sphere → sphere, cube → cube, etc.
+- Name objects descriptively based on the user request, e.g. "Shiny_Vase" for a vase.
+- Use colors from constraints only if explicitly stated. Default material color is [0.8, 0.8, 0.8, 1] (white/grey).
+- For a shiny material, set roughness to 0.1 and metallic to 0.0.
+- Place the main object at [0, 0, 0] or grounded appropriately.
+- Always include at least one light and one camera.
 - If unsure, create the simplest complete scene: object + light + camera.
 """
 
@@ -147,7 +150,8 @@ Important rules:
 - Always create one camera.
 - Do not output only a camera unless the user only asked for a camera.
 - Prefer simple actions over complex Python.
-- For a sphere object, use create_sphere.
+- Match the tool to the object type: sphere → create_sphere, cube → create_cube, cylinder → create_cylinder, cone → create_cone, plane → create_plane.
+- For a vase, use create_cylinder as the base shape.
 - Use set_material after creating the object.
 - Use create_light and create_camera at the end.
 - If the scene plan is empty or missing objects, infer from original user prompt and create a minimum viable scene.
@@ -156,19 +160,28 @@ Expected argument formats:
 
 create_sphere:
 {
-  "name": "Red_Perfect_Sphere",
+  "name": "<object_name>",
   "location": [0, 0, 1],
   "radius": 1,
   "segments": 64,
   "rings": 32
 }
 
+create_cylinder:
+{
+  "name": "<object_name>",
+  "location": [0, 0, 0],
+  "radius": 0.5,
+  "depth": 2.0,
+  "vertices": 32
+}
+
 set_material:
 {
-  "object_name": "Red_Perfect_Sphere",
-  "material_name": "Glossy_Red",
-  "color": [1, 0, 0, 1],
-  "roughness": 0.35,
+  "object_name": "<object_name>",
+  "material_name": "<material_name>",
+  "color": [r, g, b, 1],
+  "roughness": 0.1,
   "metallic": 0.0
 }
 
@@ -217,13 +230,18 @@ FINAL_RESPONSE_SYSTEM = """Write a concise final response.
 Return ONLY plain text. No markdown code blocks.
 
 Include:
-- What was created
-- Main objects
-- Validation result
-- Whether mock mode was used
-- Export paths if available
-- How to view the result
+- What was created (list main objects)
+- Whether Blender or mock mode was used
+- Validation result (text/action check passed or failed)
+- Deterministic object rule check result if available
+- Vision critic result if available:
+  - Which vision model was used
+  - Visual score (e.g. 4/5)
+  - Whether repair was attempted and how many iterations
+- Export paths if available (preview.png, scene.blend, scene.glb)
+- Known limitations
 
 If validation failed, clearly say what is missing.
 If mock mode was used, say actions were simulated and no real Blender scene was created.
+If vision critic was skipped, say why (disabled or no real preview image in mock mode).
 """

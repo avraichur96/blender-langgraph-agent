@@ -30,7 +30,7 @@ def intent_parser_node(state: AgentState) -> AgentState:
     logger.info("Generating intent parser prompt...")
     prompt = get_intent_parser_prompt(user_prompt)
     logger.info("Invoking LLM for intent parsing...")
-    response = invoke_llm(prompt, "")
+    response = invoke_llm(prompt, user_prompt)
     logger.info(f"LLM response received. Length: {len(response)} characters")
     logger.debug(f"LLM raw response: {response[:500]}...")
     

@@ -21,11 +21,21 @@ logger = logging.getLogger(__name__)
 
 # Sample prompts
 SAMPLE_PROMPTS = [
-    "Create a low-poly car with four wheels and glowing headlights.",
+    "Create a low-poly car.",
+    "Create a red sports car with four black wheels and yellow headlights.",
+    "Create a simple chair.",
+    "Create a wooden table.",
+    "Create a robot made of primitive shapes.",
     "Create a small bedroom with a bed, desk, window, and lamp.",
     "Create a solar system scene with orbit paths.",
-    "Create a robot made of simple primitives.",
     "Create a rotating product display stand with a camera and lights."
+]
+
+VISION_MODEL_INSTALL_CMDS = [
+    ("qwen3-vl",      "ollama pull qwen3-vl"),
+    ("qwen2.5vl:7b",  "ollama pull qwen2.5vl:7b"),
+    ("qwen2.5vl:3b",  "ollama pull qwen2.5vl:3b"),
+    ("gemma3:4b",     "ollama pull gemma3:4b"),
 ]
 
 
@@ -43,23 +53,58 @@ def main():
     # Sidebar configuration
     with st.sidebar:
         st.header("Configuration")
-        
-        # Model name
+
+        # Main model
         model_name = st.text_input(
-            "Ollama Model",
+            "Ollama Main Model",
             value=settings.ollama_model,
-            help="Name of the Ollama model to use"
+            help="Ollama model used for scene planning and repair (e.g. qwen2.5-coder:3b)"
         )
-        
+
         # Mock mode checkbox
         mock_mode = st.checkbox(
             "Mock Mode",
             value=settings.blender_mcp_mock,
-            help="When enabled, actions are simulated without actual Blender connection"
+            help="Simulate actions without a real Blender connection"
         )
-        
+
         st.divider()
-        
+        st.header("Vision Critic")
+
+        enable_vision_critic = st.checkbox(
+            "Enable Vision Critic",
+            value=settings.enable_vision_critic,
+            help="Send the rendered preview to a vision-language model for visual validation"
+        )
+
+        vision_model = st.text_input(
+            "Vision Model",
+            value=settings.vision_model,
+            help="Ollama vision model (e.g. qwen3-vl, qwen2.5vl:7b)"
+        )
+
+        auto_fallback = st.checkbox(
+            "Auto-fallback to next available vision model",
+            value=settings.vision_model_auto_fallback,
+            help="If the selected vision model is unavailable, try qwen3-vl → qwen2.5vl:7b → qwen2.5vl:3b → gemma3:4b"
+        )
+
+        max_repairs = st.number_input(
+            "Max Repair Loops",
+            min_value=0,
+            max_value=2,
+            value=settings.max_repair_loops,
+            step=1,
+            help="How many visual repair iterations to allow (0 = disabled, max 2)"
+        )
+
+        with st.expander("Install vision models"):
+            st.caption("Run these in a terminal to pull models locally:")
+            for _model, _cmd in VISION_MODEL_INSTALL_CMDS:
+                st.code(_cmd, language="bash")
+
+        st.divider()
+
         # Sample prompts
         st.header("Sample Prompts")
         selected_prompt = st.selectbox(
@@ -92,7 +137,14 @@ def main():
         )
         
         # Display current configuration
-        st.info(f"Model: {model_name}\nMock Mode: {mock_mode}")
+        cfg_lines = [
+            f"Main model: {model_name}",
+            f"Mock mode: {mock_mode}",
+            f"Vision critic: {'on' if enable_vision_critic else 'off'}",
+            f"Vision model: {vision_model}",
+            f"Max repairs: {max_repairs}",
+        ]
+        st.info("\n".join(cfg_lines))
     
     with col2:
         st.header("Output")
@@ -101,7 +153,13 @@ def main():
             with st.spinner("Running agent... This may take a moment."):
                 try:
                     # Run the agent
-                    result = run_agent(user_prompt, mock_mode=mock_mode)
+                    result = run_agent(
+                        user_prompt,
+                        mock_mode=mock_mode,
+                        enable_vision_critic=enable_vision_critic,
+                        vision_model=vision_model,
+                        max_repairs=int(max_repairs),
+                    )
                     
                     # Display results in expandable sections
                     display_results(result)
@@ -235,19 +293,139 @@ def display_results(result):
     # Preview / Outputs
     with st.expander("🖼️ Preview / Outputs", expanded=True):
         display_export_info(result)
-    
+
+    # Deterministic Object Rule Report
+    with st.expander("🔩 Deterministic Object Rule Report", expanded=True):
+        display_object_rule_report(result)
+
+    # Vision Critic Report
+    with st.expander("👁️ Vision Critic Report", expanded=True):
+        display_vision_report(result)
+
+    # Repair Plan
+    if result.get("repair_plan"):
+        with st.expander(f"🔧 Repair Plan ({result.get('repair_count', 0)} iteration(s))", expanded=False):
+            st.json(result["repair_plan"])
+
     # Final Answer
     with st.expander("📝 Final Answer", expanded=True):
         if result.get("final_answer"):
             st.markdown(result["final_answer"])
         else:
             st.warning("No final answer available")
-    
+
     # Errors
     if result.get("errors"):
         with st.expander("❌ Errors"):
             for error in result["errors"]:
                 st.error(error)
+
+
+def display_object_rule_report(result):
+    """Display the deterministic object rule validation report."""
+    report = result.get("object_rule_report")
+    if not report:
+        st.info("No deterministic object rule report available (object family not recognised or not applicable).")
+        return
+
+    family = report.get("family", "unknown")
+    passed = report.get("passed", False)
+    missing = report.get("missing_required_parts", [])
+
+    st.caption(f"Object family detected: **{family}**")
+    if passed:
+        st.success(f"✓ All required parts present for '{family}'")
+    else:
+        st.error(f"✗ Missing required parts for '{family}'")
+        for part in missing:
+            st.warning(f"  — {part}")
+
+    if report.get("repair_instructions"):
+        for instr in report["repair_instructions"]:
+            st.info(instr)
+
+    with st.expander("Full object rule report JSON", expanded=False):
+        st.json(report)
+
+
+def display_vision_report(result):
+    """Display the vision critic report and metadata."""
+    enable_vision = result.get("enable_vision_critic", False)
+    vision_model = result.get("vision_model", "")
+    vision_model_error = result.get("vision_model_error", "")
+    vision_report = result.get("vision_report")
+    visual_score = result.get("visual_score")
+    repair_count = result.get("repair_count", 0)
+
+    if not enable_vision:
+        st.info("Vision critic was disabled for this run.")
+        return
+
+    if vision_model_error:
+        st.error(f"Vision model error: {vision_model_error}")
+
+    if vision_model:
+        st.caption(f"Vision model used: **{vision_model}**")
+
+    if visual_score is not None:
+        score_color = "🟢" if visual_score >= 4 else ("🟡" if visual_score >= 2 else "🔴")
+        st.metric("Visual Score", f"{visual_score}/5", delta=None)
+        st.write(f"{score_color} Score {visual_score}/5")
+
+    if repair_count:
+        st.info(f"Repair loop ran {repair_count} iteration(s).")
+
+    final_passed = result.get("final_scene_passed", False)
+    if final_passed:
+        st.success("✓ Final scene passed all validators")
+    else:
+        st.warning("✗ Final scene did not pass all validators (repair budget may have been exhausted)")
+
+    if not vision_report:
+        st.info("No vision report available.")
+        return
+
+    if vision_report.get("error"):
+        st.error(f"Vision report error: {vision_report['error']}")
+        return
+
+    # Preview image inline
+    preview_path = result.get("preview_image_path") or (
+        (result.get("export_info") or {}).get("preview_file")
+    )
+    if preview_path and Path(preview_path).exists():
+        st.image(str(preview_path), caption="Rendered Preview (used by vision critic)", use_column_width=True)
+
+    st.write(f"**Looks like requested object:** {vision_report.get('looks_like_requested_object')}")
+    st.write(f"**Visual summary:** {vision_report.get('visual_summary', '')}")
+
+    if vision_report.get("missing_parts"):
+        st.subheader("Missing parts")
+        for p in vision_report["missing_parts"]:
+            st.warning(f"  — {p}")
+
+    if vision_report.get("wrong_parts"):
+        st.subheader("Wrong parts")
+        for p in vision_report["wrong_parts"]:
+            st.warning(f"  — {p}")
+
+    if vision_report.get("scale_or_position_issues"):
+        st.subheader("Scale / position issues")
+        for p in vision_report["scale_or_position_issues"]:
+            st.warning(f"  — {p}")
+
+    if vision_report.get("camera_or_lighting_issues"):
+        st.subheader("Camera / lighting issues")
+        for p in vision_report["camera_or_lighting_issues"]:
+            st.warning(f"  — {p}")
+
+    if vision_report.get("repair_instructions"):
+        st.subheader("Vision repair instructions")
+        for instr in vision_report["repair_instructions"]:
+            st.info(f"  — {instr}")
+
+    with st.expander("Full vision report JSON", expanded=False):
+        st.json(vision_report)
 
 
 if __name__ == "__main__":

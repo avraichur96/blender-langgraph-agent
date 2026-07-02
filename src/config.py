@@ -22,7 +22,13 @@ class Settings(BaseSettings):
     langchain_tracing_v2: bool = False
     langchain_api_key: Optional[str] = None
     langchain_project: str = "blender-langgraph-agent"
-    
+
+    # Vision Critic Configuration
+    vision_model: str = "qwen3-vl"
+    enable_vision_critic: bool = True
+    max_repair_loops: int = 1
+    vision_model_auto_fallback: bool = False
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"

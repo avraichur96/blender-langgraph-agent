@@ -30,7 +30,7 @@ def tool_action_planner_node(state: AgentState) -> AgentState:
     logger.info("Generating tool action planner prompt...")
     prompt = get_tool_action_planner_prompt(scene_plan)
     logger.info("Invoking LLM for tool action planning...")
-    response = invoke_llm(prompt, "")
+    response = invoke_llm(prompt, f"Scene plan: {scene_plan}")
     logger.info(f"LLM response received. Length: {len(response)} characters")
     logger.debug(f"LLM raw response: {response[:500]}...")
     

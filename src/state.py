@@ -19,7 +19,7 @@ class AgentState(TypedDict):
     # Blender Executor output
     executed_actions: Optional[List[Dict[str, Any]]]
     
-    # Scene Validator output
+    # Scene Validator output (text/action)
     validation_report: Optional[Dict[str, Any]]
     
     # Final Response Composer output
@@ -28,7 +28,7 @@ class AgentState(TypedDict):
     # Error tracking
     errors: List[str]
     
-    # Retry logic
+    # Retry logic (legacy, kept for compat)
     retry_count: int
     
     # Metadata
@@ -37,3 +37,18 @@ class AgentState(TypedDict):
     # Scene Exporter output
     export_info: Optional[Dict[str, Any]]
     run_id: Optional[str]
+
+    # Vision critic fields
+    preview_image_path: Optional[str]
+    vision_report: Optional[Dict[str, Any]]
+    repair_plan: Optional[List[Dict[str, Any]]]
+    visual_score: Optional[int]
+    repair_count: int
+    max_repairs: int
+    final_scene_passed: bool
+    vision_model: str
+    vision_model_error: Optional[str]
+    enable_vision_critic: bool
+
+    # Deterministic object rule report
+    object_rule_report: Optional[Dict[str, Any]]

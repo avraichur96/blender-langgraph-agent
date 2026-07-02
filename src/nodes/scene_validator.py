@@ -32,7 +32,7 @@ def scene_validator_node(state: AgentState) -> AgentState:
     logger.info("Generating scene validator prompt...")
     prompt = get_scene_validator_prompt(parsed_intent, executed_actions)
     logger.info("Invoking LLM for validation...")
-    response = invoke_llm(prompt, "")
+    response = invoke_llm(prompt, f"Parsed intent: {parsed_intent}\n\nExecuted actions: {executed_actions}")
     logger.info(f"LLM response received. Length: {len(response)} characters")
     logger.debug(f"LLM raw response: {response[:500]}...")
     

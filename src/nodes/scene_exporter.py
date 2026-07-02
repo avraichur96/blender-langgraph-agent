@@ -134,8 +134,18 @@ def scene_exporter_node(state: AgentState) -> AgentState:
     
     logger.info(f"Export info: {export_info}")
     state["export_info"] = export_info
-    
+
+    # Expose preview path for vision critic (only if the file actually exists)
+    preview_file = export_info.get("preview_file")
+    if preview_file and Path(preview_file).exists():
+        state["preview_image_path"] = preview_file
+        logger.info(f"preview_image_path set to: {preview_file}")
+    else:
+        state["preview_image_path"] = None
+        if preview_file:
+            logger.info(f"Preview file path set but file does not exist yet: {preview_file}")
+
     logger.info("SCENE EXPORTER NODE - END")
     logger.info("="*60)
-    
+
     return state
